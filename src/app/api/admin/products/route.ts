@@ -1,0 +1,66 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+
+// GET all products
+export async function GET() {
+    const products = await prisma.product.findMany({
+        orderBy: { id: 'asc' },
+        include: { category: true },
+    });
+    return NextResponse.json(products);
+}
+
+// POST new product
+export async function POST(request: Request) {
+    const session = await getServerSession(authOptions);
+    if (session?.user?.role !== 'ADMIN') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const body = await request.json();
+    const product = await prisma.product.create({
+        data: {
+            name: body.name,
+            sku: body.sku,
+            category_id: body.category_id,
+            base_price: body.base_price,
+            wholesale_price: body.wholesale_price ?? null,
+            sale_type: body.sale_type || 'per_weight',
+            is_frozen: body.is_frozen || false,
+            image: body.image || null,
+        },
+    });
+    return NextResponse.json(product, { status: 201 });
+}
+
+// PUT update product
+export async function PUT(request: Request) {
+    const session = await getServerSession(authOptions);
+    if (session?.user?.role !== 'ADMIN') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const body = await request.json();
+    const product = await prisma.product.update({
+        where: { id: body.id },
+        data: {
+            name: body.name,
+            sku: body.sku,
+            category_id: body.category_id,
+            base_price: body.base_price,
+            wholesale_price: body.wholesale_price ?? null,
+            sale_type: body.sale_type,
+            is_frozen: body.is_frozen,
+            image: body.image,
+        },
+    });
+    return NextResponse.json(product);
+}
+
+// DELETE product
+export async function DELETE(request: Request) {
+    const session = await getServerSession(authOptions);
+    if (session?.user?.role !== 'ADMIN') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const body = await request.json();
+    await prisma.product.delete({ where: { id: body.id } });
+    return NextResponse.json({ success: true });
+}

@@ -1,0 +1,99 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id       Int     @id @default(autoincrement())
+  name     String
+  username String  @unique
+  password String
+  role     String  @default("CUSTOMER") // ADMIN, OPS, DRIVER, CUSTOMER
+  type     String  // retail or business
+  tier     String  // price_level
+  orders   Order[]
+}
+
+model Category {
+  id       Int      @id @default(autoincrement())
+  name     String   // ชื่อแสดง เช่น "เนื้อไก่"
+  slug     String   @unique // ใช้เป็น key เช่น "chicken"
+  emoji    String?  // emoji ประจำหมวด เช่น "🐓"
+  sort_order Int    @default(0)
+  products Product[]
+}
+
+model Product {
+  id          Int       @id @default(autoincrement())
+  name        String
+  sku         String    @unique
+  category_id Int
+  sale_type   String    // per_pack, per_weight
+  base_price  Float
+  wholesale_price Float?
+  is_frozen   Boolean   @default(false)
+  min_weight  Float?
+  max_weight  Float?
+  image       String?   // emoji or image path
+  category    Category  @relation(fields: [category_id], references: [id])
+  inventory   Inventory[]
+  orderItems  OrderItem[]
+}
+
+model Inventory {
+  id          Int      @id @default(autoincrement())
+  product_id  Int
+  quantity    Int
+  batch_no    String
+  expiry_date DateTime
+  product     Product  @relation(fields: [product_id], references: [id])
+}
+
+model Order {
+  id               Int          @id @default(autoincrement())
+  order_number     String       @unique  // e.g. FF-2403-1092
+  user_id          Int
+  status           String       @default("PENDING") // PENDING, PREPARING, ADJUSTMENT, DELIVERING, COMPLETED
+  delivery_date    DateTime?
+  delivery_slot_id Int?
+  estimated_total  Float
+  final_total      Float?
+  delivery_fee     Float        @default(50)
+  buffer_amount    Float        @default(50)   // มัดจำ/เงินค้ำ
+  refund_amount    Float?                       // ส่วนต่างคืนลูกค้า
+  driver_phone     String?
+  note             String?
+  created_at       DateTime     @default(now())
+  updated_at       DateTime     @updatedAt
+  user             User         @relation(fields: [user_id], references: [id])
+  delivery_slot    DeliverySlot? @relation(fields: [delivery_slot_id], references: [id])
+  items            OrderItem[]
+}
+
+model OrderItem {
+  id            Int      @id @default(autoincrement())
+  order_id      Int
+  product_id    Int
+  ordered_qty   Int       // จำนวนที่สั่ง (แพ็ค)
+  unit_price    Float     // ราคาต่อหน่วย (กก.)
+  actual_weight Float?    // น้ำหนักจริงที่ชั่งได้
+  final_price   Float?    // ราคาสุดท้ายหลังชั่ง
+  note          String?   // หมายเหตุ เช่น หมด/ทดแทน
+  order         Order    @relation(fields: [order_id], references: [id])
+  product       Product  @relation(fields: [product_id], references: [id])
+}
+
+model DeliverySlot {
+  id            Int      @id @default(autoincrement())
+  name          String   // รอบเช้า, รอบเย็น
+  start_time    String   // 10:00:00
+  end_time      String   // 12:00:00
+  cutoff_time   String   // 09:00:00
+  order_limit   Int      @default(50)
+  is_active     Boolean  @default(true)
+  orders        Order[]
+}
