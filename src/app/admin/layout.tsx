@@ -8,11 +8,13 @@ import {
     TagIcon,
     ClipboardDocumentListIcon,
     UsersIcon,
-    PlusCircleIcon
+    PlusCircleIcon,
+    ShoppingBagIcon
 } from '@heroicons/react/24/outline';
 
 const navItems = [
     { href: '/admin', label: 'Dashboard', icon: ChartBarIcon },
+    { href: '/admin/pos', label: 'POS Mode (หน้าร้าน)', icon: ShoppingBagIcon },
     { href: '/admin/categories', label: 'จัดการหมวดหมู่', icon: TagIcon },
     { href: '/admin/products', label: 'จัดการสินค้า', icon: CubeIcon },
     { href: '/admin/orders', label: 'จัดการออเดอร์', icon: ClipboardDocumentListIcon },
@@ -30,7 +32,7 @@ export default function AdminLayout({
     return (
         <div className="min-h-screen bg-slate-100 flex">
             {/* Sidebar */}
-            <aside className="w-64 bg-slate-800 text-white flex-shrink-0 hidden md:flex flex-col">
+            <aside className="w-64 bg-slate-800 text-white flex-shrink-0 hidden md:flex flex-col print:hidden d-print-none">
                 <Link href="/admin" className="p-5 text-xl font-bold border-b border-slate-700 font-prompt flex items-center gap-2">
                     🛒 <span>Admin Panel</span>
                 </Link>
@@ -60,7 +62,7 @@ export default function AdminLayout({
             </aside>
 
             {/* Mobile Nav */}
-            <div className="md:hidden fixed bottom-0 left-0 w-full bg-slate-800 border-t border-slate-700 z-50">
+            <div className="md:hidden fixed bottom-0 left-0 w-full bg-slate-800 border-t border-slate-700 z-50 print:hidden d-print-none">
                 <div className="flex justify-around py-2">
                     {navItems.map(item => {
                         const isActive = pathname === item.href || (item.href !== '/admin' && pathname.startsWith(item.href));
@@ -75,7 +77,7 @@ export default function AdminLayout({
             </div>
 
             {/* Main Content */}
-            <main className="flex-1 p-4 sm:p-8 overflow-auto pb-20 md:pb-8">
+            <main className="flex-1 p-4 sm:p-8 overflow-auto pb-20 md:pb-8 print:p-0 print:pb-0">
                 {children}
             </main>
         </div>

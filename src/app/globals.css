@@ -48,3 +48,17 @@
     @apply font-prompt; /* Prompt for headings */
   }
 }
+
+@media print {
+  .print\:hidden {
+    display: none !important;
+  }
+  .d-print-none {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}

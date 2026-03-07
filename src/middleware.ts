@@ -17,8 +17,13 @@ export default withAuth(
 
         // Role-based authorization
         if (path.startsWith("/admin") && token.role !== "ADMIN") {
-            // Admin dashboard requires ADMIN role
-            return NextResponse.redirect(new URL("/login?error=AccessDenied", req.url));
+            // Special exception: Allow OPS to access print pages for orders
+            const isOrderPrintPage = path.match(/^\/admin\/orders\/\d+\/print$/);
+            if (isOrderPrintPage && token.role === "OPS") {
+                // Allow access
+            } else {
+                return NextResponse.redirect(new URL("/login?error=AccessDenied", req.url));
+            }
         }
 
         if (path.startsWith("/ops") && !["ADMIN", "OPS", "DRIVER"].includes(token.role as string)) {

@@ -47,10 +47,12 @@ model Product {
 model Inventory {
   id          Int      @id @default(autoincrement())
   product_id  Int
-  quantity    Int
+  quantity    Float
   batch_no    String
   expiry_date DateTime
   product     Product  @relation(fields: [product_id], references: [id])
+
+  @@index([product_id])
 }
 
 model Order {
@@ -58,6 +60,8 @@ model Order {
   order_number     String       @unique  // e.g. FF-2403-1092
   user_id          Int
   status           String       @default("PENDING") // PENDING, PREPARING, ADJUSTMENT, DELIVERING, COMPLETED
+  payment_method   String?      // CASH, TRANSFER
+  payment_received Float?       // Amount received from customer
   delivery_date    DateTime?
   delivery_slot_id Int?
   estimated_total  Float
@@ -72,19 +76,26 @@ model Order {
   user             User         @relation(fields: [user_id], references: [id])
   delivery_slot    DeliverySlot? @relation(fields: [delivery_slot_id], references: [id])
   items            OrderItem[]
+
+  @@index([created_at])
+  @@index([user_id])
+  @@index([status])
 }
 
 model OrderItem {
   id            Int      @id @default(autoincrement())
   order_id      Int
   product_id    Int
-  ordered_qty   Int       // จำนวนที่สั่ง (แพ็ค)
+  ordered_qty   Float     // จำนวนที่สั่ง (แพ็ค หรือ กก.)
   unit_price    Float     // ราคาต่อหน่วย (กก.)
   actual_weight Float?    // น้ำหนักจริงที่ชั่งได้
   final_price   Float?    // ราคาสุดท้ายหลังชั่ง
   note          String?   // หมายเหตุ เช่น หมด/ทดแทน
   order         Order    @relation(fields: [order_id], references: [id])
   product       Product  @relation(fields: [product_id], references: [id])
+
+  @@index([order_id])
+  @@index([product_id])
 }
 
 model DeliverySlot {
@@ -96,4 +107,18 @@ model DeliverySlot {
   order_limit   Int      @default(50)
   is_active     Boolean  @default(true)
   orders        Order[]
+}
+
+model DailyClosing {
+  id              Int      @id @default(autoincrement())
+  closing_date    DateTime @unique
+  system_cash     Float    // ยอดเงินสดในระบบ
+  actual_cash     Float    // ยอดเงินสดที่นับได้จริง
+  difference      Float    // ส่วนต่าง
+  total_sales     Float    // ยอดขายรวมทั้งหมด (โอน + สด)
+  pos_sales       Float    // ยอดขาย POS
+  online_sales    Float    // ยอดขาย Online
+  closed_by       Int      // ID พนักงานที่ปิดยอด
+  note            String?
+  created_at      DateTime @default(now())
 }

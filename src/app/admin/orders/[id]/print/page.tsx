@@ -4,9 +4,10 @@ import PrintReceiptClient from './PrintReceiptClient';
 
 const prisma = new PrismaClient();
 
-export default async function PrintReceiptPage({ params }: { params: { id: string } }) {
+export default async function PrintReceiptPage({ params }: { params: Promise<{ id: string }> }) {
+    const { id } = await params;
     const order = await prisma.order.findUnique({
-        where: { id: Number(params.id) },
+        where: { id: Number(id) },
         include: {
             user: true,
             items: {

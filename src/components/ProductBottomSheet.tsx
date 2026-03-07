@@ -15,6 +15,7 @@ interface ProductBottomSheetProps {
         unit: string;
         isFrozen?: boolean;
         image: string;
+        totalStock?: number;
     };
 }
 
@@ -85,17 +86,24 @@ export default function ProductBottomSheet({ isOpen, setIsOpen, product }: Produ
                                         <h2 className="text-xl font-bold text-gray-900 font-prompt leading-tight">{product.name}</h2>
                                         <div className="mt-2 flex items-end gap-2">
                                             <div className="text-primary-600 font-bold text-2xl">
-                                                ฿{product.price} <span className="text-sm font-normal text-gray-500">/ {product.unit}</span>
+                                                 ฿{product.price} <span className="text-sm font-normal text-gray-500">/ {product.unit}</span>
                                             </div>
                                             {product.originalPrice != null && product.originalPrice > product.price && (
                                                 <div className="text-sm text-gray-300 line-through pb-1">฿{product.originalPrice}</div>
                                             )}
                                         </div>
-                                        {product.isFrozen && (
-                                            <span className="inline-block mt-2 bg-secondary-100 text-secondary-700 text-xs font-bold px-2 py-1 rounded">
-                                                ❄️ แช่แข็ง
-                                            </span>
-                                        )}
+                                        <div className="flex flex-wrap gap-2 mt-2">
+                                            {product.isFrozen && (
+                                                <span className="bg-secondary-100 text-secondary-700 text-[10px] font-bold px-2 py-0.5 rounded border border-secondary-200">
+                                                    ❄️ แช่แข็ง
+                                                </span>
+                                            )}
+                                            {product.totalStock !== undefined && (
+                                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${product.totalStock <= 0 ? 'bg-red-50 text-red-600 border-red-100' : 'bg-green-50 text-green-600 border-green-100'}`}>
+                                                    {product.totalStock <= 0 ? '⏳ จะมีสินค้าเร็วๆนี้' : `สต็อก: ${product.totalStock} ${product.unit}`}
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
 
@@ -142,10 +150,21 @@ export default function ProductBottomSheet({ isOpen, setIsOpen, product }: Produ
                                 <button
                                     type="button"
                                     onClick={handleAddToCart}
-                                    className="w-full flex justify-between items-center bg-primary-600 text-white font-bold py-4 px-6 rounded-2xl hover:bg-primary-700 active:bg-primary-800 transition-colors shadow-lg shadow-primary-600/30"
+                                    disabled={product.totalStock !== undefined && product.totalStock <= 0}
+                                    className={`w-full flex justify-between items-center font-bold py-4 px-6 rounded-2xl transition-all shadow-lg ${
+                                        product.totalStock !== undefined && product.totalStock <= 0
+                                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed shadow-none'
+                                        : 'bg-primary-600 text-white hover:bg-primary-700 active:bg-primary-800 shadow-primary-600/30'
+                                    }`}
                                 >
-                                    <span className="text-lg">เพิ่มลงตะกร้า</span>
-                                    <span className="bg-white/20 px-3 py-1 rounded-lg">฿{product.price * quantity}</span>
+                                    <span className="text-lg">
+                                        {product.totalStock !== undefined && product.totalStock <= 0 
+                                            ? 'จะมีสินค้าเร็วๆนี้' 
+                                            : 'เพิ่มลงตะกร้า'}
+                                    </span>
+                                    {(!product.totalStock || product.totalStock > 0) && (
+                                        <span className="bg-white/20 px-3 py-1 rounded-lg">฿{product.price * quantity}</span>
+                                    )}
                                 </button>
                             </div>
 

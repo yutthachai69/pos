@@ -5,13 +5,14 @@ import { useEffect, useRef } from 'react';
 interface ConfirmDialogProps {
     open: boolean;
     title?: string;
-    message: string;
+    message: string | React.ReactNode;
     confirmText?: string;
     cancelText?: string;
     variant?: 'danger' | 'warning' | 'info';
     onConfirm: () => void;
     onCancel: () => void;
     showCancel?: boolean; // false = alert mode (only OK)
+    className?: string; // custom width or layout classes
 }
 
 export default function ConfirmDialog({
@@ -24,6 +25,7 @@ export default function ConfirmDialog({
     onConfirm,
     onCancel,
     showCancel = true,
+    className = 'max-w-sm',
 }: ConfirmDialogProps) {
     const confirmRef = useRef<HTMLButtonElement>(null);
 
@@ -40,14 +42,14 @@ export default function ConfirmDialog({
     }[variant];
 
     return (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onCancel}>
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-in" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onCancel}>
+            <div className={`bg-white rounded-3xl shadow-2xl w-full ${className} overflow-hidden animate-in transition-all`} onClick={e => e.stopPropagation()}>
                 <div className="p-6 text-center">
                     <div className={`w-14 h-14 rounded-full ${colors.ring} bg-white ring-8 mx-auto flex items-center justify-center text-2xl mb-4`}>
                         {colors.icon}
                     </div>
                     {title && <h3 className="text-lg font-bold text-gray-900 mb-2 font-prompt">{title}</h3>}
-                    <p className="text-gray-600 text-sm whitespace-pre-line">{message}</p>
+                    <div className="text-gray-600 text-sm whitespace-pre-line">{message}</div>
                 </div>
                 <div className="flex gap-3 p-4 pt-0">
                     {showCancel && (

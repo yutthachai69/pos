@@ -20,6 +20,7 @@ export default function AdminOrdersPage() {
     const [orders, setOrders] = useState<Order[]>([]);
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState('ALL');
+    const [sourceFilter, setSourceFilter] = useState<'ALL' | 'ONLINE' | 'POS'>('ALL');
 
     useEffect(() => {
         fetch('/api/admin/orders')
@@ -27,14 +28,57 @@ export default function AdminOrdersPage() {
             .then(data => { setOrders(data); setLoading(false); });
     }, []);
 
-    const filtered = filter === 'ALL' ? orders : orders.filter(o => o.status === filter);
+    const filtered = orders.filter(o => {
+        const matchesStatus = filter === 'ALL' ? true : o.status === filter;
+        const isPos = o.order_number.startsWith('POS-');
+        const isOnline = o.order_number.startsWith('FF-');
+        
+        let matchesSource = true;
+        if (sourceFilter === 'ONLINE') matchesSource = isOnline;
+        if (sourceFilter === 'POS') matchesSource = isPos;
+        
+        return matchesStatus && matchesSource;
+    });
+
     const count = (s: string) => s === 'ALL' ? orders.length : orders.filter(o => o.status === s).length;
+    const sourceCount = (src: 'ONLINE' | 'POS') => orders.filter(o => {
+        if (src === 'ONLINE') return o.order_number.startsWith('FF-');
+        if (src === 'POS') return o.order_number.startsWith('POS-');
+        return false;
+    }).length;
 
     return (
         <div className="space-y-6">
-            <h1 className="text-2xl font-bold text-gray-900 font-prompt">📦 จัดการออเดอร์</h1>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <h1 className="text-2xl font-bold text-gray-900 font-prompt">📦 จัดการออเดอร์</h1>
+                <Link href="/admin/reports/daily" className="inline-flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 rounded-xl font-bold text-sm hover:bg-primary-100 transition-all">
+                    📊 สรุปยอดขายประจำวัน
+                </Link>
+            </div>
 
-            {/* Filter */}
+            {/* Source Tabs */}
+            <div className="flex border-b border-gray-200">
+                <button 
+                    onClick={() => setSourceFilter('ALL')}
+                    className={`px-6 py-3 text-sm font-bold border-b-2 transition-all ${sourceFilter === 'ALL' ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
+                >
+                    ทั้งหมด ({orders.length})
+                </button>
+                <button 
+                    onClick={() => setSourceFilter('ONLINE')}
+                    className={`px-6 py-3 text-sm font-bold border-b-2 transition-all ${sourceFilter === 'ONLINE' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
+                >
+                    🌐 สั่งออนไลน์ ({sourceCount('ONLINE')})
+                </button>
+                <button 
+                    onClick={() => setSourceFilter('POS')}
+                    className={`px-6 py-3 text-sm font-bold border-b-2 transition-all ${sourceFilter === 'POS' ? 'border-green-600 text-green-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
+                >
+                    🛒 หน้าร้าน (POS) ({sourceCount('POS')})
+                </button>
+            </div>
+
+            {/* Status Filter */}
             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
                 <button onClick={() => setFilter('ALL')} className={`flex-shrink-0 px-4 py-2 rounded-lg text-sm font-medium ${filter === 'ALL' ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 border border-gray-200'}`}>
                     ทั้งหมด ({count('ALL')})
@@ -56,12 +100,12 @@ export default function AdminOrdersPage() {
             ) : (
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left">
+                        <table className="w-full text-left font-prompt">
                             <thead className="bg-gray-50 border-b border-gray-200">
                                 <tr className="text-xs uppercase text-gray-500 tracking-wider">
-                                    <th className="p-4">เลข Order</th>
+                                    <th className="p-4">รายการ</th>
+                                    <th className="p-4">แหล่งที่มา</th>
                                     <th className="p-4">ลูกค้า</th>
-                                    <th className="p-4 text-center">รายการ</th>
                                     <th className="p-4">สถานะ</th>
                                     <th className="p-4 text-right">ยอด</th>
                                     <th className="p-4">วันที่</th>
@@ -71,24 +115,38 @@ export default function AdminOrdersPage() {
                             <tbody className="divide-y divide-gray-100">
                                 {filtered.map(order => {
                                     const sc = getStatusConfig(order.status);
+                                    const isPos = order.order_number.startsWith('POS-');
                                     return (
                                         <tr key={order.id} className="hover:bg-gray-50">
-                                            <td className="p-4 font-bold text-gray-900 font-mono">{order.order_number}</td>
-                                            <td className="p-4 text-sm text-gray-700">{order.user.name}</td>
-                                            <td className="p-4 text-center text-sm text-gray-500">{order.items.length}</td>
                                             <td className="p-4">
-                                                <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${sc.color} ${sc.textColor}`}>
+                                                <div className="font-bold text-gray-900 font-mono text-sm">{order.order_number}</div>
+                                                <div className="text-[10px] text-gray-400">{order.items.length} รายการ</div>
+                                            </td>
+                                            <td className="p-4">
+                                                {isPos ? (
+                                                    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-green-50 text-green-600 text-[10px] font-black uppercase ring-1 ring-green-100">
+                                                        🛒 POS
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-blue-50 text-blue-600 text-[10px] font-black uppercase ring-1 ring-blue-100">
+                                                        🌐 ONLINE
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="p-4 text-sm text-gray-700">{order.user.name}</td>
+                                            <td className="p-4">
+                                                <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${sc.color} ${sc.textColor}`}>
                                                     {sc.emoji} {sc.label}
                                                 </span>
                                             </td>
-                                            <td className="p-4 text-right font-bold text-gray-900">฿{(order.final_total ?? order.estimated_total).toFixed(0)}</td>
-                                            <td className="p-4 text-sm text-gray-500">{new Date(order.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}</td>
+                                            <td className="p-4 text-right font-bold text-gray-900 text-sm">฿{(order.final_total ?? order.estimated_total).toLocaleString()}</td>
+                                            <td className="p-4 text-[11px] text-gray-500">{new Date(order.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}</td>
                                             <td className="p-4 text-center">
                                                 <div className="flex justify-center items-center gap-3">
-                                                    <Link href={`/admin/orders/${order.id}/print`} target="_blank" className="text-gray-500 hover:text-gray-900 transition-colors" title="พิมพ์บิล">
+                                                    <Link href={`/admin/orders/${order.id}/print`} target="_blank" className="p-2 hover:bg-gray-100 rounded-lg transition-colors" title="พิมพ์บิล">
                                                         🖨️
                                                     </Link>
-                                                    <Link href={`/ops/order/${order.id}`} className="text-blue-600 text-sm font-medium hover:underline">
+                                                    <Link href={`/ops/order/${order.id}`} className="text-primary-600 text-sm font-bold hover:underline">
                                                         ดู →
                                                     </Link>
                                                 </div>

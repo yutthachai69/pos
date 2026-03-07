@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
@@ -10,6 +10,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 interface Product {
     id: number;
     name: string;
+    sku: string;
     description: string | null;
     base_price: number;
     sale_type: string;
@@ -58,22 +59,11 @@ export default function AdminCreateOrderPage() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorDialog, setErrorDialog] = useState(false);
     const [errorMessage, setErrorMessage] = useState('');
-
-    useEffect(() => {
-        // Fetch all needed data
-        Promise.all([
-            fetch('/api/admin/products').then(res => res.json()),
-            fetch('/api/admin/categories').then(res => res.json()),
-            fetch('/api/admin/customers').then(res => res.json()),
-            fetch('/api/delivery-slots').then(res => res.json())
-        ]).then(([prods, cats, custs, delSlots]) => {
-            setProducts(prods);
-            setCategories(cats);
-            setCustomers(custs);
-            setSlots(delSlots);
-            if (delSlots.length > 0) setSelectedSlot(delSlots[0].id);
-        });
-    }, []);
+    const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'TRANSFER'>('CASH');
+    const [receivedAmount, setReceivedAmount] = useState<string>('');
+    const [autoPrint, setAutoPrint] = useState(true);
+    const searchInputRef = useRef<HTMLInputElement>(null);
 
     const filteredProducts = products.filter(p => {
         const matchesCat = selectedCategory ? p.category_id === selectedCategory : true;
@@ -106,7 +96,7 @@ export default function AdminCreateOrderPage() {
     const buffer = Math.ceil(cartTotal * 0.15);
     const finalTotal = cartTotal + deliveryFee + buffer;
 
-    const handleSubmit = async () => {
+    const handleSubmit = useCallback(async () => {
         if (!selectedCustomer) {
             setErrorMessage('กรุณาเลือกลูกค้า');
             setErrorDialog(true);
@@ -119,6 +109,40 @@ export default function AdminCreateOrderPage() {
             return;
         }
 
+        // Open Payment Modal instead of direct submit
+        setReceivedAmount(finalTotal.toString());
+        setIsPaymentModalOpen(true);
+    }, [selectedCustomer, cart, finalTotal]);
+
+    useEffect(() => {
+        // Fetch all needed data
+        Promise.all([
+            fetch('/api/admin/products').then(res => res.json()),
+            fetch('/api/admin/categories').then(res => res.json()),
+            fetch('/api/admin/customers').then(res => res.json()),
+            fetch('/api/delivery-slots').then(res => res.json())
+        ]).then(([prods, cats, custs, delSlots]) => {
+            setProducts(prods);
+            setCategories(cats);
+            setCustomers(custs);
+            setSlots(delSlots);
+            if (delSlots.length > 0) setSelectedSlot(delSlots[0].id);
+            // Autofocus on mount
+            setTimeout(() => searchInputRef.current?.focus(), 100);
+        });
+
+        // POS Keyboard Shortcuts
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'F10') {
+                e.preventDefault();
+                handleSubmit();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [handleSubmit]);
+
+    const confirmOrder = async () => {
         setIsSubmitting(true);
         try {
             const res = await fetch('/api/admin/orders/create', {
@@ -128,13 +152,18 @@ export default function AdminCreateOrderPage() {
                     userId: Number(selectedCustomer),
                     items: cart.map(item => ({ productId: item.id, qty: item.qty })),
                     deliverySlotId: selectedSlot ? Number(selectedSlot) : null,
-                    note
+                    note,
+                    paymentMethod,
+                    paymentReceived: paymentMethod === 'CASH' ? Number(receivedAmount) : finalTotal
                 })
             });
 
             const data = await res.json();
             if (res.ok) {
-                router.push(`/admin/orders`); // redirects to order history
+                if (autoPrint) {
+                    window.open(`/admin/orders/${data.orderId}/print`, '_blank');
+                }
+                router.push(`/admin/orders`);
             } else {
                 setErrorMessage(data.error || 'เกิดข้อผิดพลาดในการสร้างออเดอร์');
                 setErrorDialog(true);
@@ -144,7 +173,14 @@ export default function AdminCreateOrderPage() {
             setErrorDialog(true);
         } finally {
             setIsSubmitting(false);
+            setIsPaymentModalOpen(false);
         }
+    };
+
+    const selectGuest = () => {
+        // Find user with name "ลูกค้าทั่วไป" or similar, or just first one if none
+        const guest = customers.find(c => c.name.includes('ทั่วไป') || c.username === 'guest');
+        if (guest) setSelectedCustomer(guest.id);
     };
 
     return (
@@ -154,17 +190,41 @@ export default function AdminCreateOrderPage() {
             <div className="flex-1 flex flex-col bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
                 {/* Search & Filter Header */}
                 <div className="p-4 border-b border-gray-200 space-y-3">
-                    <h2 className="text-lg font-bold text-gray-900 font-prompt">🛒 เลือกสินค้า</h2>
+                    <div className="flex justify-between items-center">
+                        <h2 className="text-lg font-bold text-gray-900 font-prompt">🛒 เลือกสินค้า</h2>
+                        <span className="flex items-center gap-1.5 px-2 py-1 bg-green-100 text-green-700 text-[10px] font-black rounded-full animate-pulse uppercase">
+                            <span className="w-1.5 h-1.5 bg-green-500 rounded-full"></span>
+                            POS Mode Active
+                        </span>
+                    </div>
                     <div className="relative">
                         <input
+                            ref={searchInputRef}
                             type="text"
-                            placeholder="ค้นหาสินค้า..."
+                            placeholder="พิมพ์ชื่อสินค้า หรือ ยิงบาร์โค้ด (SKU)..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' && searchTerm.trim()) {
+                                    // POS Mode: Try exact SKU match
+                                    const exactMatch = products.find(p => p.sku === searchTerm.trim());
+                                    if (exactMatch) {
+                                        addToCart(exactMatch);
+                                        setSearchTerm('');
+                                        return;
+                                    }
+                                    
+                                    // If only one product matches in search, add it
+                                    if (filteredProducts.length === 1) {
+                                        addToCart(filteredProducts[0]);
+                                        setSearchTerm('');
+                                    }
+                                }
+                            }}
+                            className="w-full pl-10 pr-4 py-3 border-2 border-primary-100 rounded-xl text-sm focus:ring-4 focus:ring-primary-100 focus:border-primary-500 transition-all font-prompt"
                         />
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                            <MagnifyingGlassIcon className="h-5 w-5 text-gray-400" />
+                            <MagnifyingGlassIcon className="h-5 w-5 text-primary-400" />
                         </div>
                     </div>
                     {/* Categories */}
@@ -197,9 +257,13 @@ export default function AdminCreateOrderPage() {
                                 className="bg-white p-3 rounded-xl border border-gray-200 hover:border-blue-500 hover:shadow-md transition-all text-left flex flex-col h-full"
                             >
                                 {/* Image placeholder if none */}
-                                <div className="aspect-square bg-gray-100 rounded-lg w-full mb-3 flex items-center justify-center overflow-hidden">
+                                <div className="aspect-square bg-gray-100 rounded-lg w-full mb-3 flex items-center justify-center overflow-hidden text-3xl">
                                     {product.image ? (
-                                        <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                                        product.image.includes('/') || product.image.startsWith('http') ? (
+                                            <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                                        ) : (
+                                            <span>{product.image}</span>
+                                        )
                                     ) : (
                                         <ShoppingBagIcon className="w-8 h-8 text-gray-300" />
                                     )}
@@ -227,7 +291,15 @@ export default function AdminCreateOrderPage() {
                 <div className="flex-1 overflow-y-auto p-4 space-y-6">
                     {/* Customer Select */}
                     <div>
-                        <label className="block text-sm font-bold text-gray-700 mb-1">👤 เลือกลูกค้า <span className="text-red-500">*</span></label>
+                        <div className="flex justify-between items-center mb-1">
+                            <label className="block text-sm font-bold text-gray-700">👤 เลือกลูกค้า <span className="text-red-500">*</span></label>
+                            <button 
+                                onClick={selectGuest}
+                                className="text-[10px] bg-primary-100 text-primary-700 px-2 py-1 rounded hover:bg-primary-200 font-bold"
+                            >
+                                👤 ลูกค้าทั่วไป
+                            </button>
+                        </div>
                         <select
                             value={selectedCustomer}
                             onChange={(e) => setSelectedCustomer(e.target.value === '' ? '' : Number(e.target.value))}
@@ -325,6 +397,17 @@ export default function AdminCreateOrderPage() {
                         </div>
                     </div>
 
+                    <div className="flex items-center gap-2 mb-4">
+                        <input 
+                            type="checkbox" 
+                            id="autoprint" 
+                            checked={autoPrint} 
+                            onChange={(e) => setAutoPrint(e.target.checked)}
+                            className="w-4 h-4 text-green-600 focus:ring-green-500 border-gray-300 rounded"
+                        />
+                        <label htmlFor="autoprint" className="text-xs text-gray-600 cursor-pointer italic">พิมพ์ใบเสร็จอัตโนมัติหลังสร้างออเดอร์</label>
+                    </div>
+
                     <button
                         onClick={handleSubmit}
                         disabled={isSubmitting || cart.length === 0}
@@ -335,7 +418,7 @@ export default function AdminCreateOrderPage() {
                     >
                         {isSubmitting ? (
                             <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
-                        ) : '➕ สร้างออเดอร์ให้ลูกค้า'}
+                        ) : '💰 ชำระเงิน (F10)'}
                     </button>
                 </div>
             </div>
@@ -348,6 +431,64 @@ export default function AdminCreateOrderPage() {
                 message={errorMessage}
                 variant="danger"
                 showCancel={false}
+            />
+
+            {/* POS Payment Modal */}
+            <ConfirmDialog
+                open={isPaymentModalOpen}
+                onCancel={() => setIsPaymentModalOpen(false)}
+                onConfirm={confirmOrder}
+                title="💰 ยืนยันการชำระเงิน"
+                message={
+                    <div className="space-y-4 pt-2">
+                        <div className="flex gap-2">
+                            <button
+                                onClick={() => setPaymentMethod('CASH')}
+                                className={`flex-1 py-3 px-4 rounded-xl border-2 font-bold transition-all ${paymentMethod === 'CASH' ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-gray-200 text-gray-400'}`}
+                            >
+                                💵 เงินสด
+                            </button>
+                            <button
+                                onClick={() => setPaymentMethod('TRANSFER')}
+                                className={`flex-1 py-3 px-4 rounded-xl border-2 font-bold transition-all ${paymentMethod === 'TRANSFER' ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-gray-200 text-gray-400'}`}
+                            >
+                                📱 โอนจ่าย
+                            </button>
+                        </div>
+
+                        <div className="bg-gray-50 p-4 rounded-xl space-y-3">
+                            <div className="flex justify-between items-center">
+                                <span className="text-gray-600 font-medium">ยอดรวมสุทธิ:</span>
+                                <span className="text-2xl font-bold text-gray-900">฿{finalTotal.toLocaleString()}</span>
+                            </div>
+
+                            {paymentMethod === 'CASH' && (
+                                <>
+                                    <div className="space-y-1">
+                                        <label className="text-xs text-gray-400 font-bold">รับเงินมา:</label>
+                                        <div className="relative">
+                                            <input
+                                                type="number"
+                                                autoFocus
+                                                value={receivedAmount}
+                                                onChange={(e) => setReceivedAmount(e.target.value)}
+                                                className="w-full text-3xl font-bold text-right py-2 px-4 border-2 border-gray-200 rounded-lg focus:border-primary-500 focus:ring-0"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="flex justify-between items-center pt-2 border-t border-gray-200">
+                                        <span className="text-gray-600 font-bold">เงินทอน:</span>
+                                        <span className={`text-3xl font-black ${Number(receivedAmount) - finalTotal < 0 ? 'text-red-500' : 'text-green-600'}`}>
+                                            ฿{(Math.max(0, Number(receivedAmount) - finalTotal)).toLocaleString()}
+                                        </span>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                }
+                confirmText="ยืนยันและปิดการขาย"
+                cancelText="ย้อนกลับ"
             />
         </div>
     );

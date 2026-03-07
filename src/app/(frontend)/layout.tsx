@@ -20,12 +20,12 @@ export default function FrontendLayout({
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       {/* Top Notification Bar - Next Delivery Slot */}
-      <div className="bg-primary-600 text-white text-sm py-2 px-4 text-center font-medium">
+      <div className="bg-primary-600 text-white text-sm py-2 px-4 text-center font-medium print:hidden d-print-none">
         🚀 สั่งตอนนี้ ส่งเร็วสุด: <span className="font-bold underline">พรุ่งนี้ 08:00 - 10:00 น.</span>
       </div>
 
       {/* Main Navigation Header */}
-      <header className="bg-white sticky top-0 z-50 shadow-sm">
+      <header className="bg-white sticky top-0 z-50 shadow-sm print:hidden d-print-none">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16 md:h-20 gap-4">
 
@@ -114,12 +114,12 @@ export default function FrontendLayout({
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 print:p-0 print:m-0">
         {children}
       </main>
 
       {/* Footer */}
-      <footer className="bg-gray-900 text-white py-8 mt-auto">
+      <footer className="bg-gray-900 text-white py-8 mt-auto print:hidden d-print-none">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-sm text-gray-400">
           <p>&copy; 2024 FreshFood Market. All rights reserved.</p>
           <p className="mt-2 text-xs">ภาพสินค้าใช้เพื่อประกอบการโฆษณาเท่านั้น รูปร่างจริงอาจแตกต่างกันเนื่องจากเป็นสินค้าสด</p>
@@ -127,7 +127,7 @@ export default function FrontendLayout({
       </footer>
 
       {/* Mobile Bottom Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 w-full bg-white border-t border-gray-200 z-40 pb-safe">
+      <nav className="md:hidden fixed bottom-0 left-0 w-full bg-white border-t border-gray-200 z-40 pb-safe print:hidden d-print-none">
         <div className="flex justify-around items-center h-16">
           <Link href="/" className="flex flex-col items-center justify-center w-full h-full text-primary-600">
             <svg className="w-6 h-6 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">

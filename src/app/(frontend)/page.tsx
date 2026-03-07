@@ -25,6 +25,7 @@ interface Product {
     is_frozen: boolean;
     image: string | null;
     category: Category;
+    inventory: { quantity: number }[];
 }
 
 const bgColors = [
@@ -61,14 +62,16 @@ export default function CustomerHome() {
             setIsLoginPromptOpen(true);
             return;
         }
+        const totalStock = product.inventory?.reduce((acc: number, inv: any) => acc + inv.quantity, 0) || 0;
         setSelectedProduct({
             id: product.id,
             name: product.name,
             price: isWholesale && product.wholesale_price != null ? product.wholesale_price : product.base_price,
             originalPrice: isWholesale && product.wholesale_price != null ? product.base_price : undefined,
-            unit: product.sale_type === 'per_weight' ? 'กก.' : 'แพ็ค',
+            unit: product.is_frozen ? 'แพ็ค' : (product.sale_type === 'per_weight' ? 'กก.' : 'ชิ้น'),
             image: product.image || '📦',
             isFrozen: product.is_frozen,
+            totalStock,
         });
     };
 
@@ -156,71 +159,107 @@ export default function CustomerHome() {
                 </div>
             ) : (
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-5">
-                    {filtered.map((product) => (
-                        <div
-                            key={product.id}
-                            onClick={() => handleProductClick(product)}
-                            className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition-shadow group relative cursor-pointer active:scale-[0.98]"
-                        >
-                            {/* Tags */}
-                            <div className="absolute top-2.5 left-2.5 z-10 flex flex-col gap-1">
-                                {product.is_frozen ? (
-                                    <span className="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded border border-blue-200">
-                                        ❄️ แช่แข็ง
-                                    </span>
-                                ) : (
-                                    <span className="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-0.5 rounded border border-green-200">
-                                        🌿 สด
-                                    </span>
-                                )}
-                            </div>
+                    {filtered.map((product) => {
+                        const totalStock = product.inventory?.reduce((acc, inv) => acc + inv.quantity, 0) || 0;
+                        const isOutOfStock = totalStock <= 0;
 
-                            {/* Mobile add button */}
-                            <button
-                                onClick={(e) => handleProductClick(product, e)}
-                                className="absolute bottom-[4.5rem] right-2.5 z-20 w-9 h-9 bg-primary-600 text-white rounded-full flex justify-center items-center shadow-lg hover:bg-primary-700 md:hidden"
+                        return (
+                            <div
+                                key={product.id}
+                                onClick={() => handleProductClick(product)}
+                                className={`bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition-shadow group relative cursor-pointer active:scale-[0.98] ${isOutOfStock ? 'opacity-85' : ''}`}
                             >
-                                <span className="text-lg leading-none font-bold">+</span>
-                            </button>
-
-                            {/* Image */}
-                            <div className="aspect-square bg-gray-50 flex items-center justify-center group-hover:scale-105 transition-transform duration-300 overflow-hidden">
-                                {product.image && isImageUrl(product.image) ? (
-                                    <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
-                                ) : (
-                                    <span className="text-6xl">{product.image || '📦'}</span>
-                                )}
-                            </div>
-
-                            <div className="p-3 md:p-4 border-t border-gray-50">
-                                {/* Category tag */}
-                                <span className="text-[10px] text-gray-400 font-medium">
-                                    {product.category?.emoji} {product.category?.name}
-                                </span>
-                                <h3 className="text-gray-900 font-medium truncate text-sm md:text-base mt-0.5" title={product.name}>
-                                    {product.name}
-                                </h3>
-                                <p className="text-[10px] text-gray-400 font-mono">{product.sku}</p>
-
-                                <div className="flex items-end gap-1 mt-2 mb-2 md:mb-3">
-                                    <span className="text-primary-600 font-bold text-lg md:text-xl">
-                                        ฿{isWholesale && product.wholesale_price != null ? product.wholesale_price : product.base_price}
-                                    </span>
-                                    {isWholesale && product.wholesale_price != null && (
-                                        <span className="text-gray-300 text-xs line-through mb-0.5 ml-1">฿{product.base_price}</span>
+                                {/* Tags */}
+                                <div className="absolute top-2.5 left-2.5 z-10 flex flex-col gap-1">
+                                    {(() => {
+                                        if (product.is_frozen) {
+                                            return (
+                                                <span className="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded border border-blue-200">
+                                                    ❄️ แช่แข็ง
+                                                </span>
+                                            );
+                                        }
+                                        const freshCategories = ['chicken', 'pork', 'seafood', 'beef', 'vegetables'];
+                                        if (freshCategories.includes(product.category?.slug)) {
+                                            return (
+                                                <span className="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-0.5 rounded border border-green-200">
+                                                    🌿 สด
+                                                </span>
+                                            );
+                                        }
+                                        return (
+                                            <span className="bg-gray-100 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded border border-gray-200">
+                                                📦 ทั่วไป
+                                            </span>
+                                        );
+                                    })()}
+                                    {isOutOfStock && (
+                                        <span className="bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow-sm">
+                                            ⏳ จะมีสินค้าเร็วๆนี้
+                                        </span>
                                     )}
-                                    <span className="text-gray-400 text-xs mb-0.5">/ {product.sale_type === 'per_weight' ? 'กก.' : 'แพ็ค'}</span>
                                 </div>
 
+                                {/* Mobile add button */}
                                 <button
                                     onClick={(e) => handleProductClick(product, e)}
-                                    className="w-full bg-primary-50 text-primary-700 border border-primary-200 hover:bg-primary-600 hover:text-white font-medium py-2 rounded-lg transition-colors items-center justify-center gap-1 hidden md:flex text-sm"
+                                    disabled={isOutOfStock}
+                                    className={`absolute bottom-[4.5rem] right-2.5 z-20 w-9 h-9 text-white rounded-full flex justify-center items-center shadow-lg transition-all ${isOutOfStock ? 'bg-gray-400 cursor-not-allowed opacity-50' : 'bg-primary-600 hover:bg-primary-700 md:hidden'}`}
                                 >
-                                    <span className="text-lg leading-none">+</span> เพิ่มลงตะกร้า
+                                    <span className="text-lg leading-none font-bold">+</span>
                                 </button>
+
+                                {/* Image */}
+                                <div className={`aspect-square bg-gray-50 flex items-center justify-center group-hover:scale-105 transition-transform duration-300 overflow-hidden ${isOutOfStock ? 'grayscale-[0.5]' : ''}`}>
+                                    {product.image && isImageUrl(product.image) ? (
+                                        <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                                    ) : (
+                                        <span className="text-6xl">{product.image || '📦'}</span>
+                                    )}
+                                    {isOutOfStock && <div className="absolute inset-0 bg-white/10 flex items-center justify-center"></div>}
+                                </div>
+
+                                <div className="p-3 md:p-4 border-t border-gray-50">
+                                    {/* Category tag */}
+                                    <span className="text-[10px] text-gray-400 font-medium">
+                                        {product.category?.emoji} {product.category?.name}
+                                    </span>
+                                    <h3 className="text-gray-900 font-medium truncate text-sm md:text-base mt-0.5" title={product.name}>
+                                        {product.name}
+                                    </h3>
+                                    <p className="text-[10px] text-gray-400 font-mono">{product.sku}</p>
+
+                                    <div className="flex items-end gap-1 mt-2 mb-2 md:mb-3">
+                                        <span className="text-primary-600 font-bold text-lg md:text-xl">
+                                            ฿{isWholesale && product.wholesale_price != null ? product.wholesale_price : product.base_price}
+                                        </span>
+                                        {isWholesale && product.wholesale_price != null && (
+                                            <span className="text-gray-300 text-xs line-through mb-0.5 ml-1">฿{product.base_price}</span>
+                                        )}
+                                        <span className="text-gray-400 text-xs mb-0.5">/ {product.is_frozen ? 'แพ็ค' : (product.sale_type === 'per_weight' ? 'กก.' : 'ชิ้น')}</span>
+                                    </div>
+
+                                    <button
+                                        onClick={(e) => handleProductClick(product, e)}
+                                        disabled={isOutOfStock}
+                                        className={`w-full font-medium py-2 rounded-lg transition-all items-center justify-center gap-1 hidden md:flex text-sm border ${
+                                            isOutOfStock 
+                                            ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed' 
+                                            : 'bg-primary-50 text-primary-700 border-primary-200 hover:bg-primary-600 hover:text-white'
+                                        }`}
+                                    >
+                                        {isOutOfStock ? (
+                                            <span>⏳ จะมีสินค้าเร็วๆนี้</span>
+                                        ) : (
+                                            <>
+                                                <span className="text-lg leading-none">+</span> เพิ่มลงตะกร้า
+                                            </>
+                                        )}
+                                    </button>
+                                </div>
                             </div>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
 

@@ -47,7 +47,7 @@ export async function DELETE(request: Request) {
     const body = await request.json();
 
     // Check if category has products
-    const productCount = await prisma.product.count({ where: { category_id: body.id } });
+    const productCount = await prisma.product.count({ where: { category: { id: body.id } } });
     if (productCount > 0) {
         return NextResponse.json({ error: `ลบไม่ได้ มีสินค้าอยู่ ${productCount} รายการ` }, { status: 400 });
     }

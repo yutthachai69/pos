@@ -79,6 +79,7 @@ export async function POST(request: Request) {
     if (products.length !== productIds.length) {
         const found = new Set(products.map(p => p.id));
         const missingIds = productIds.filter(id => !found.has(id));
+        console.log('[DEBUG] Products missing validation failed. Missing IDs:', missingIds);
         return NextResponse.json({ error: `Product not found: ${missingIds.join(', ')}` }, { status: 400 });
     }
 
@@ -95,6 +96,7 @@ export async function POST(request: Request) {
     });
 
     if (!slot) {
+        console.log('[DEBUG] Invalid or inactive delivery slot validation failed for ID:', deliverySlotId);
         return NextResponse.json({ error: 'Invalid delivery slot' }, { status: 400 });
     }
 
@@ -102,6 +104,7 @@ export async function POST(request: Request) {
     if (cutoffMinutes != null) {
         const nowMinutes = now.getHours() * 60 + now.getMinutes();
         if (nowMinutes >= cutoffMinutes) {
+            console.log('[DEBUG] Cutoff time validation failed. Now:', nowMinutes, 'Cutoff:', cutoffMinutes);
             return NextResponse.json(
                 { error: `รอบส่ง ${slot.name} ปิดรับออเดอร์แล้ว (ตัดรอบ ${slot.cutoff_time})` },
                 { status: 400 }
@@ -117,6 +120,7 @@ export async function POST(request: Request) {
         where: { delivery_slot_id: slot.id, created_at: { gte: start, lt: end } },
     });
     if (createdTodayCount >= slot.order_limit) {
+        console.log('[DEBUG] Order limit validation failed. Count:', createdTodayCount, 'Limit:', slot.order_limit);
         return NextResponse.json({ error: 'รอบส่งนี้เต็มแล้ว กรุณาเลือกรอบอื่น' }, { status: 400 });
     }
 
@@ -140,16 +144,16 @@ export async function POST(request: Request) {
     const order = await prisma.order.create({
         data: {
             order_number: orderNumber,
-            user_id: user.id,
+            user: { connect: { id: user.id } },
             status: 'PENDING',
-            delivery_slot_id: slot.id,
+            delivery_slot: { connect: { id: slot.id } },
             estimated_total: estimatedTotal,
             delivery_fee: deliveryFee,
             buffer_amount: bufferAmount,
             note: note || null,
             items: {
                 create: productIds.map(productId => ({
-                    product_id: productId,
+                    product: { connect: { id: productId } },
                     ordered_qty: qtyByProductId.get(productId) ?? 0,
                     unit_price: unitPriceById.get(productId) ?? 0,
                 })),

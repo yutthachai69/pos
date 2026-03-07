@@ -80,25 +80,59 @@ export async function PATCH(request: Request) {
     const updateData: any = { status };
     if (driverPhone) updateData.driver_phone = driverPhone;
 
+    // Get current order state to check for status change
+    const oldOrder = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!oldOrder) return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+
+    // Deduct stock if status is changing to COMPLETED
+    if (status === 'COMPLETED' && oldOrder.status !== 'COMPLETED') {
+        const items = await prisma.orderItem.findMany({
+            where: { order_id: orderId },
+            include: { product: true }
+        });
+
+        // Use interactive transaction for deduction
+        await prisma.$transaction(async (tx) => {
+            for (const item of items) {
+                const amountToDeduct = item.product.sale_type === 'per_weight'
+                    ? (item.actual_weight || item.ordered_qty)
+                    : item.ordered_qty;
+
+                let remainingDeduction = amountToDeduct;
+                const inventoryRecords = await tx.inventory.findMany({
+                    where: { product_id: item.product_id, quantity: { gt: 0 } },
+                    orderBy: [{ expiry_date: 'asc' }, { id: 'asc' }]
+                });
+
+                for (const inv of inventoryRecords) {
+                    if (remainingDeduction <= 0) break;
+                    const deductFromThis = Math.min(inv.quantity, remainingDeduction);
+                    await tx.inventory.update({
+                        where: { id: inv.id },
+                        data: { quantity: { decrement: deductFromThis } }
+                    });
+                    remainingDeduction -= deductFromThis;
+                }
+            }
+        });
+    }
+
     // If moving to ADJUSTMENT, calculate final_total from items
     if (status === 'ADJUSTMENT' || status === 'DELIVERING' || status === 'COMPLETED') {
         const items = await prisma.orderItem.findMany({
             where: { order_id: orderId },
         });
 
-        const finalTotal = items.reduce((sum, item) => {
-            return sum + (item.final_price ?? (item.ordered_qty * item.unit_price));
-        }, 0);
+        const finalTotal = Math.round(items.reduce((sum, item) => {
+            return sum + (item.final_price ?? Math.round(item.ordered_qty * item.unit_price * 100) / 100);
+        }, 0) * 100) / 100;
 
         updateData.final_total = finalTotal;
 
         // Calculate refund
-        const order = await prisma.order.findUnique({ where: { id: orderId } });
-        if (order) {
-            const totalPaid = order.estimated_total + order.delivery_fee + order.buffer_amount;
-            const totalActual = finalTotal + order.delivery_fee;
-            updateData.refund_amount = Math.max(0, totalPaid - totalActual);
-        }
+        const totalPaid = oldOrder.estimated_total + oldOrder.delivery_fee + oldOrder.buffer_amount;
+        const totalActual = finalTotal + oldOrder.delivery_fee;
+        updateData.refund_amount = Math.max(0, totalPaid - totalActual);
     }
 
     const updated = await prisma.order.update({
