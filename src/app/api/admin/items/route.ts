@@ -16,10 +16,11 @@ export async function PATCH(request: Request) {
     }
 
     const body = await request.json();
-    const { itemId: rawItemId, actualWeight: rawActualWeight, note } = body as {
+    const { itemId: rawItemId, actualWeight: rawActualWeight, note, adjustmentReason } = body as {
         itemId?: unknown;
         actualWeight?: unknown;
         note?: unknown;
+        adjustmentReason?: unknown;
     };
 
     const itemId = Number(rawItemId);
@@ -81,14 +82,33 @@ export async function PATCH(request: Request) {
             ? (actualWeight as number) * unitPrice
             : item.ordered_qty * unitPrice;
 
-    const updated = await prisma.orderItem.update({
-        where: { id: itemId },
-        data: {
-            actual_weight: weightProvided ? (actualWeight as number) : null,
-            final_price: finalPrice,
-            note: typeof note === 'string' && note.trim() !== '' ? note : null,
-        },
-        include: { product: true },
+    const updated = await prisma.$transaction(async (tx) => {
+        const updatedItem = await tx.orderItem.update({
+            where: { id: itemId },
+            data: {
+                actual_weight: weightProvided ? (actualWeight as number) : null,
+                final_price: finalPrice,
+                note: typeof note === 'string' && note.trim() !== '' ? note : null,
+                adjusted_by_id: Number(session.user.id),
+                adjustment_reason: typeof adjustmentReason === 'string' && adjustmentReason.trim() !== '' ? adjustmentReason : null,
+            },
+            include: { product: true },
+        });
+
+        // Recalculate and sync final_total on the parent Order
+        const allItems = await tx.orderItem.findMany({
+            where: { order_id: updatedItem.order_id },
+            select: { final_price: true, ordered_qty: true, unit_price: true },
+        });
+        const newFinalTotal = Math.round(
+            allItems.reduce((sum, i) => sum + (i.final_price ?? i.ordered_qty * i.unit_price), 0) * 100
+        ) / 100;
+        await tx.order.update({
+            where: { id: updatedItem.order_id },
+            data: { final_total: newFinalTotal },
+        });
+
+        return updatedItem;
     });
 
     return NextResponse.json(updated);

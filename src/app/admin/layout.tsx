@@ -9,7 +9,8 @@ import {
     ClipboardDocumentListIcon,
     UsersIcon,
     PlusCircleIcon,
-    ShoppingBagIcon
+    ShoppingBagIcon,
+    DocumentChartBarIcon,
 } from '@heroicons/react/24/outline';
 
 const navItems = [
@@ -19,6 +20,7 @@ const navItems = [
     { href: '/admin/products', label: 'จัดการสินค้า', icon: CubeIcon },
     { href: '/admin/orders', label: 'จัดการออเดอร์', icon: ClipboardDocumentListIcon },
     { href: '/admin/orders/create', label: 'สร้างออเดอร์ใหม่', icon: PlusCircleIcon },
+    { href: '/admin/reports/daily', label: 'สรุปยอดประจำวัน', icon: DocumentChartBarIcon },
     { href: '/admin/users', label: 'จัดการผู้ใช้', icon: UsersIcon },
 ];
 
@@ -28,6 +30,11 @@ export default function AdminLayout({
     children: React.ReactNode;
 }) {
     const pathname = usePathname();
+
+    // POS runs full-screen — no sidebar, no padding
+    if (pathname === '/admin/pos') {
+        return <>{children}</>;
+    }
 
     return (
         <div className="min-h-screen bg-slate-100 flex">

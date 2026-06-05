@@ -4,16 +4,17 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(request: Request) {
+    try {
     const session = await getServerSession(authOptions);
     if (session?.user?.role !== 'ADMIN') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const { searchParams } = new URL(request.url);
     const dateStr = searchParams.get('date') || new Date().toISOString();
     const date = new Date(dateStr);
-    
+
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
-    
+
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
@@ -96,4 +97,8 @@ export async function GET(request: Request) {
         .slice(0, 10); // Top 10
 
     return NextResponse.json(summary);
+    } catch (error) {
+        console.error('Daily report error:', error);
+        return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดรายงาน' }, { status: 500 });
+    }
 }

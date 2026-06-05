@@ -13,6 +13,7 @@ interface ConfirmDialogProps {
     onCancel: () => void;
     showCancel?: boolean; // false = alert mode (only OK)
     className?: string; // custom width or layout classes
+    disabled?: boolean;
 }
 
 export default function ConfirmDialog({
@@ -26,6 +27,7 @@ export default function ConfirmDialog({
     onCancel,
     showCancel = true,
     className = 'max-w-sm',
+    disabled = false,
 }: ConfirmDialogProps) {
     const confirmRef = useRef<HTMLButtonElement>(null);
 
@@ -57,7 +59,12 @@ export default function ConfirmDialog({
                             {cancelText}
                         </button>
                     )}
-                    <button ref={confirmRef} onClick={onConfirm} className={`flex-1 py-3 ${colors.bg} text-white font-bold rounded-xl transition-colors shadow-lg`}>
+                    <button
+                        ref={confirmRef}
+                        onClick={onConfirm}
+                        disabled={disabled}
+                        className={`flex-1 py-3 text-white font-bold rounded-xl transition-colors shadow-lg ${disabled ? 'bg-gray-300 cursor-not-allowed' : colors.bg}`}
+                    >
                         {confirmText}
                     </button>
                 </div>

@@ -10,6 +10,8 @@ interface Order {
     status: string;
     estimated_total: number;
     final_total: number | null;
+    payment_method: string | null;
+    payment_received: number | null;
     created_at: string;
     user: { name: string; username: string };
     items: { id: number }[];
@@ -21,6 +23,24 @@ export default function AdminOrdersPage() {
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState('ALL');
     const [sourceFilter, setSourceFilter] = useState<'ALL' | 'ONLINE' | 'POS'>('ALL');
+    const [confirmingId, setConfirmingId] = useState<number | null>(null);
+
+    const confirmTransfer = async (orderId: number, amount: number) => {
+        setConfirmingId(orderId);
+        try {
+            const res = await fetch('/api/admin/orders', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ orderId, confirmPayment: true, paymentReceived: amount }),
+            });
+            if (res.ok) {
+                const updated = await res.json();
+                setOrders(prev => prev.map(o => o.id === orderId ? { ...o, payment_received: updated.payment_received } : o));
+            }
+        } finally {
+            setConfirmingId(null);
+        }
+    };
 
     useEffect(() => {
         fetch('/api/admin/orders')
@@ -139,10 +159,31 @@ export default function AdminOrdersPage() {
                                                     {sc.emoji} {sc.label}
                                                 </span>
                                             </td>
-                                            <td className="p-4 text-right font-bold text-gray-900 text-sm">฿{(order.final_total ?? order.estimated_total).toLocaleString()}</td>
+                                            <td className="p-4 text-right">
+                                                <div className="font-bold text-gray-900 text-sm">฿{(order.final_total ?? order.estimated_total).toLocaleString()}</div>
+                                                {order.payment_method === 'TRANSFER' && order.payment_received == null && (
+                                                    <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700 border border-yellow-200">
+                                                        💸 รอยืนยันโอน
+                                                    </span>
+                                                )}
+                                                {order.payment_method === 'TRANSFER' && order.payment_received != null && (
+                                                    <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700 border border-green-200">
+                                                        ✅ รับโอนแล้ว
+                                                    </span>
+                                                )}
+                                            </td>
                                             <td className="p-4 text-[11px] text-gray-500">{new Date(order.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}</td>
                                             <td className="p-4 text-center">
-                                                <div className="flex justify-center items-center gap-3">
+                                                <div className="flex justify-center items-center gap-2">
+                                                    {order.payment_method === 'TRANSFER' && order.payment_received == null && (
+                                                        <button
+                                                            onClick={() => confirmTransfer(order.id, order.final_total ?? order.estimated_total)}
+                                                            disabled={confirmingId === order.id}
+                                                            className="text-[11px] font-bold px-3 py-1.5 bg-yellow-500 text-white rounded-lg hover:bg-yellow-600 transition-colors disabled:opacity-50"
+                                                        >
+                                                            {confirmingId === order.id ? '...' : 'ยืนยันรับโอน'}
+                                                        </button>
+                                                    )}
                                                     <Link href={`/admin/orders/${order.id}/print`} target="_blank" className="p-2 hover:bg-gray-100 rounded-lg transition-colors" title="พิมพ์บิล">
                                                         🖨️
                                                     </Link>

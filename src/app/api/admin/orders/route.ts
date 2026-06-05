@@ -71,10 +71,32 @@ export async function PATCH(request: Request) {
     }
 
     const body = await request.json();
-    const { orderId, status, driverPhone } = body;
+    const { orderId, status, driverPhone, confirmPayment, paymentReceived } = body;
 
-    if (!orderId || !status) {
-        return NextResponse.json({ error: 'Missing orderId or status' }, { status: 400 });
+    if (!orderId) {
+        return NextResponse.json({ error: 'Missing orderId' }, { status: 400 });
+    }
+
+    // Handle payment confirmation for TRANSFER orders separately
+    if (confirmPayment) {
+        const amount = Number(paymentReceived);
+        if (!Number.isFinite(amount) || amount <= 0) {
+            return NextResponse.json({ error: 'กรุณาระบุจำนวนเงินที่รับโอน' }, { status: 400 });
+        }
+        const confirmed = await prisma.order.update({
+            where: { id: orderId },
+            data: { payment_received: Math.round(amount * 100) / 100 },
+            include: {
+                user: { select: { id: true, name: true, username: true } },
+                items: { include: { product: true } },
+                delivery_slot: true,
+            },
+        });
+        return NextResponse.json(confirmed);
+    }
+
+    if (!status) {
+        return NextResponse.json({ error: 'Missing status' }, { status: 400 });
     }
 
     const updateData: any = { status };

@@ -53,6 +53,11 @@ export default function DailyReportPage() {
     const [closingRecord, setClosingRecord] = useState<any>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
+    const safeJson = async (res: Response) => {
+        const text = await res.text();
+        try { return JSON.parse(text); } catch { return null; }
+    };
+
     const fetchData = async () => {
         setLoading(true);
         try {
@@ -60,16 +65,17 @@ export default function DailyReportPage() {
                 fetch(`/api/admin/reports/daily?date=${selectedDate}`),
                 fetch(`/api/admin/reports/daily/closing?date=${selectedDate}`)
             ]);
-            
-            const summaryData = await summaryRes.json();
-            const closingData = await closingRes.json();
-            
-            setSummary(summaryData);
-            setClosingRecord(closingData.id ? closingData : null);
-            if (closingData.id) {
+
+            const summaryData = await safeJson(summaryRes);
+            const closingData = await safeJson(closingRes);
+
+            if (summaryData && !summaryData.error) setSummary(summaryData);
+            if (closingData?.id) {
+                setClosingRecord(closingData);
                 setActualCash(closingData.actual_cash.toString());
                 setClosingNote(closingData.note || '');
             } else {
+                setClosingRecord(null);
                 setActualCash('');
                 setClosingNote('');
             }
@@ -125,6 +131,16 @@ export default function DailyReportPage() {
 
     if (loading && !summary) {
         return <div className="h-screen flex items-center justify-center animate-pulse"><div className="h-12 w-12 border-4 border-primary-600 border-t-transparent rounded-full animate-spin"></div></div>;
+    }
+
+    if (!loading && !summary) {
+        return (
+            <div className="h-screen flex flex-col items-center justify-center gap-4 text-gray-400">
+                <span className="text-5xl">⚠️</span>
+                <p className="font-bold text-lg">โหลดข้อมูลไม่สำเร็จ</p>
+                <button onClick={fetchData} className="px-6 py-2 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700">ลองใหม่</button>
+            </div>
+        );
     }
 
     const sortedBestSellers = [...(summary?.bestSellers || [])].sort((a, b) => {

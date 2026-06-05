@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-
-const BUFFER_PERCENTAGE = 0.15;
+import { BUFFER_PERCENTAGE, FREE_DELIVERY_THRESHOLD, DELIVERY_FEE, POS_DAILY_ORDER_LIMIT } from '@/lib/constants';
 
 /** Round to 2 decimal places to avoid floating point issues */
 function round2(n: number): number {
@@ -51,25 +50,14 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'กรุณาเลือกรอบจัดส่ง' }, { status: 400 });
         }
 
-        // --- Sequential Order Number (prevents collision) ---
+        // --- Order Number config ---
         const prefix = isPos ? 'POS' : 'FF';
         const now = new Date();
         const dateStr = `${String(now.getFullYear()).slice(2)}${String(now.getMonth() + 1).padStart(2, '0')}`;
-        
-        // Count today's orders for sequential numbering
         const todayStart = new Date(now);
         todayStart.setHours(0, 0, 0, 0);
         const todayEnd = new Date(now);
         todayEnd.setHours(23, 59, 59, 999);
-        
-        const todayOrderCount = await prisma.order.count({
-            where: {
-                created_at: { gte: todayStart, lte: todayEnd },
-                order_number: { startsWith: `${prefix}-` }
-            }
-        });
-        const seq = String(todayOrderCount + 1).padStart(4, '0');
-        const orderNumber = `${prefix}-${dateStr}-${seq}`;
 
         // --- Validate items & build qty map ---
         const qtyByProductId = new Map<number, number>();
@@ -88,13 +76,47 @@ export async function POST(request: Request) {
         const productIds = Array.from(qtyByProductId.keys());
         const products = await (prisma.product.findMany as any)({
             where: { id: { in: productIds } },
-            select: { id: true, base_price: true, wholesale_price: true, sale_type: true },
+            select: { id: true, name: true, base_price: true, wholesale_price: true, sale_type: true },
         });
 
         if (products.length !== productIds.length) {
             const found = new Set(products.map((p: any) => p.id));
             const missingIds = productIds.filter(id => !found.has(id));
             return NextResponse.json({ error: `ไม่พบสินค้า ID: ${missingIds.join(', ')}` }, { status: 400 });
+        }
+
+        // --- Pre-flight: check stock availability for POS orders ---
+        if (isPos) {
+            const stockRows = await (prisma.inventory.groupBy as any)({
+                by: ['product_id'],
+                where: { product_id: { in: productIds }, quantity: { gt: 0 } },
+                _sum: { quantity: true },
+            });
+            const stockMap = new Map<number, number>(
+                stockRows.map((s: any) => [s.product_id, Number(s._sum.quantity ?? 0)])
+            );
+            const productNameMap = new Map<number, string>(
+                products.map((p: any) => [p.id, p.name as string])
+            );
+            for (const productId of productIds) {
+                const needed = qtyByProductId.get(productId) ?? 0;
+                const available = stockMap.get(productId) ?? 0;
+                if (available < needed) {
+                    const name = productNameMap.get(productId) ?? `ID ${productId}`;
+                    return NextResponse.json(
+                        { error: `สต็อก "${name}" ไม่เพียงพอ (มี ${available} หน่วย ต้องการ ${needed} หน่วย)` },
+                        { status: 400 }
+                    );
+                }
+            }
+        }
+
+        // --- Validate CASH payment amount ---
+        if (isPos && paymentMethod === 'CASH') {
+            const received = round2(Number(paymentReceived));
+            if (!received || received < 0) {
+                return NextResponse.json({ error: 'กรุณาระบุจำนวนเงินที่รับมา' }, { status: 400 });
+            }
         }
 
         // --- Calculate prices from DB (never trust frontend prices) ---
@@ -111,7 +133,7 @@ export async function POST(request: Request) {
             return sum + round2(unitPrice * qty);
         }, 0));
 
-        const deliveryFee = isPos ? 0 : (estimatedTotal >= 500 ? 0 : 50);
+        const deliveryFee = isPos ? 0 : (estimatedTotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE);
         const bufferAmount = isPos ? 0 : Math.ceil(estimatedTotal * BUFFER_PERCENTAGE);
 
         const slotId = deliverySlotId ? (await prisma.deliverySlot.findFirst({
@@ -123,13 +145,43 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'รอบจัดส่งไม่ถูกต้อง' }, { status: 400 });
         }
 
-        // --- Create order + stock deduction in a single transaction ---
-        const order = await prisma.$transaction(async (tx) => {
+        // --- POS daily order cap ---
+        if (isPos && POS_DAILY_ORDER_LIMIT > 0) {
+            const posToday = await prisma.order.count({
+                where: {
+                    created_at: { gte: todayStart, lte: todayEnd },
+                    order_number: { startsWith: 'POS-' },
+                },
+            });
+            if (posToday >= POS_DAILY_ORDER_LIMIT) {
+                return NextResponse.json(
+                    { error: `ถึงขีดจำกัดออเดอร์ POS ประจำวัน (${POS_DAILY_ORDER_LIMIT} รายการ) แล้ว` },
+                    { status: 429 }
+                );
+            }
+        }
+
+        // --- Create order + stock deduction in a single transaction (with retry on order number collision) ---
+        const MAX_RETRIES = 5;
+        let order: any = null;
+        for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+            const todayOrderCount = await prisma.order.count({
+                where: {
+                    created_at: { gte: todayStart, lte: todayEnd },
+                    order_number: { startsWith: `${prefix}-` },
+                },
+            });
+            const seq = String(todayOrderCount + 1 + attempt).padStart(4, '0');
+            const orderNumber = `${prefix}-${dateStr}-${seq}`;
+
+            try {
+                order = await prisma.$transaction(async (tx) => {
             // 1. Create the order
             const newOrder = await tx.order.create({
                 data: {
                     order_number: orderNumber,
                     user: { connect: { id: userId } },
+                    created_by: { connect: { id: Number(session.user.id) } },
                     status: isPos ? 'COMPLETED' : 'PENDING',
                     delivery_slot: slotId ? { connect: { id: slotId } } : undefined,
                     estimated_total: estimatedTotal,
@@ -176,14 +228,16 @@ export async function POST(request: Request) {
             }
 
             return newOrder;
-        });
+                });
+                break; // success — exit retry loop
+            } catch (err: any) {
+                if (err?.code === 'P2002' && attempt < MAX_RETRIES - 1) continue; // retry on collision
+                throw err;
+            }
+        }
 
         return NextResponse.json({ success: true, orderId: order.id, orderNumber: order.order_number });
     } catch (error: any) {
-        // Handle unique constraint violation (order number collision)
-        if (error?.code === 'P2002') {
-            return NextResponse.json({ error: 'เลขที่ออเดอร์ซ้ำ กรุณาลองใหม่อีกครั้ง' }, { status: 409 });
-        }
         console.error('Create admin order error:', error);
         return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการสร้างออเดอร์' }, { status: 500 });
     }

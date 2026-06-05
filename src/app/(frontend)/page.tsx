@@ -47,11 +47,11 @@ export default function CustomerHome() {
 
     useEffect(() => {
         Promise.all([
-            fetch('/api/admin/products').then(r => r.json()),
-            fetch('/api/admin/categories').then(r => r.json()),
+            fetch('/api/products').then(r => r.json()),
+            fetch('/api/categories').then(r => r.json()),
         ]).then(([prods, cats]) => {
-            setProducts(prods);
-            setCategories(cats);
+            setProducts(Array.isArray(prods) ? prods : []);
+            setCategories(Array.isArray(cats) ? cats : []);
             setLoading(false);
         }).catch(() => setLoading(false));
     }, []);

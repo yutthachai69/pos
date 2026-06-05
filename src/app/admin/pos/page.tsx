@@ -72,6 +72,7 @@ export default function POSPage() {
     // Derived values moved to top for hook availability
     const cartTotal = Math.round(cart.reduce((sum, item) => sum + (item.base_price * item.qty), 0) * 100) / 100;
     const finalTotal = cartTotal;
+    const hasPerWeightItems = cart.some(i => i.sale_type === 'per_weight');
 
     const stateRef = useRef({ cart, finalTotal, storeName, storePromptPayId, isPaymentModalOpen, paymentMethod });
     
@@ -228,6 +229,16 @@ export default function POSPage() {
     };
 
     const confirmOrder = async () => {
+        // Validate CASH payment amount before submitting
+        if (paymentMethod === 'CASH') {
+            const received = Number(receivedAmount);
+            if (!received || received < finalTotal) {
+                setErrorMessage(`รับเงินสดไม่ครบ (ต้องรับอย่างน้อย ฿${finalTotal.toLocaleString()})`);
+                setErrorDialog(true);
+                return;
+            }
+        }
+
         setIsSubmitting(true);
         try {
             const res = await fetch('/api/admin/orders/create', {
@@ -237,7 +248,8 @@ export default function POSPage() {
                     userId: Number(selectedCustomer),
                     items: cart.map(item => ({ productId: item.id, qty: item.qty })),
                     paymentMethod,
-                    paymentReceived: paymentMethod === 'CASH' ? Number(receivedAmount) : finalTotal,
+                    // TRANSFER: payment_received stays null until manually confirmed in admin
+                    paymentReceived: paymentMethod === 'CASH' ? Number(receivedAmount) : null,
                     isPos: true // Flag for API to know it's a direct POS sale
                 })
             });
@@ -285,10 +297,17 @@ export default function POSPage() {
     }, [handlePay]);
 
     return (
-        <div className="flex flex-col h-[calc(100vh-100px)] bg-gray-100 font-prompt overflow-hidden">
+        <div className="flex flex-col h-screen bg-gray-100 font-prompt overflow-hidden">
             {/* Top Bar for POS info */}
             <div className="bg-white border-b border-gray-200 px-6 py-3 flex justify-between items-center shrink-0">
                 <div className="flex items-center gap-4">
+                    <a href="/admin" className="p-2 rounded-xl hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors" title="กลับ Admin">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+                        </svg>
+                    </a>
+                    <div className="h-6 w-px bg-gray-200"></div>
+                    <img src="/POS.png" alt="Logo" className="h-10 w-auto object-contain" />
                     <h1 className="text-xl font-black text-primary-600 flex items-center gap-2">
                         <ShoppingBagIcon className="w-7 h-7" />
                         FRESH POS TERMINAL
@@ -467,11 +486,10 @@ export default function POSPage() {
                                         <div className="text-right">
                                             <div className="flex flex-col items-end">
                                                 <span className="text-[9px] text-gray-400 font-bold uppercase tracking-tighter">
-                                                    {item.qty} × ฿{item.base_price.toLocaleString()}
-                                                    {item.sale_type === 'per_weight' && <span className="ml-1 text-orange-600 font-black ">(Scale)</span>}
+                                                    {item.qty}{item.sale_type === 'per_weight' ? 'kg' : 'pcs'} × ฿{item.base_price.toLocaleString()}
                                                 </span>
-                                                <span className="text-sm font-black text-gray-900">
-                                                    ฿{(item.base_price * item.qty).toLocaleString()}
+                                                <span className={`text-sm font-black ${item.sale_type === 'per_weight' ? 'text-orange-500' : 'text-gray-900'}`}>
+                                                    {item.sale_type === 'per_weight' ? '~' : ''}฿{(item.base_price * item.qty).toLocaleString()}
                                                 </span>
                                             </div>
                                         </div>
@@ -526,9 +544,19 @@ export default function POSPage() {
 
                         <div className="space-y-2">
                             <div className="flex justify-between items-center pt-2 mb-2">
-                                <div className="text-2xl font-black text-gray-900 tracking-tighter">TOTAL</div>
-                                <div className="text-2xl font-black text-primary-600">฿{finalTotal.toLocaleString()}</div>
+                                <div className="text-2xl font-black text-gray-900 tracking-tighter">
+                                    TOTAL{hasPerWeightItems && <span className="text-sm text-orange-500 ml-1">~</span>}
+                                </div>
+                                <div className={`text-2xl font-black ${hasPerWeightItems ? 'text-orange-500' : 'text-primary-600'}`}>
+                                    {hasPerWeightItems ? '~' : ''}฿{finalTotal.toLocaleString()}
+                                </div>
                             </div>
+                            {hasPerWeightItems && (
+                                <div className="flex items-center gap-2 bg-orange-50 border border-orange-200 rounded-xl px-3 py-2">
+                                    <span className="text-orange-500 text-xs">⚖️</span>
+                                    <span className="text-[11px] text-orange-600 font-bold">มีสินค้าชั่งน้ำหนัก ราคาเป็นประมาณการ จะปรับน้ำหนักหลังขาย</span>
+                                </div>
+                            )}
                             <div className="flex justify-between text-sm opacity-60">
                                 <span className="text-gray-500">รวมราคาสินค้า</span>
                                 <span className="font-bold text-gray-700">฿{cartTotal.toLocaleString()}</span>
@@ -584,7 +612,8 @@ export default function POSPage() {
                 onCancel={() => setIsPaymentModalOpen(false)}
                 onConfirm={confirmOrder}
                 title="💳 PAYMENT / ชำระเงิน"
-                confirmText={isSubmitting ? 'กำลังบันทึก...' : 'ยืนยันรายการ'}
+                confirmText={isSubmitting ? 'กำลังบันทึก...' : paymentMethod === 'CASH' && Number(receivedAmount) < finalTotal ? `ยังขาดอยู่ ฿${(finalTotal - Number(receivedAmount)).toLocaleString()}` : 'ยืนยันรายการ'}
+                disabled={isSubmitting || (paymentMethod === 'CASH' && Number(receivedAmount) < finalTotal)}
                 className="max-w-4xl"
                 message={
                     <div className="flex flex-col lg:flex-row gap-8 pt-4 min-h-[520px]">

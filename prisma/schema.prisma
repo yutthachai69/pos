@@ -8,14 +8,16 @@ datasource db {
 }
 
 model User {
-  id       Int     @id @default(autoincrement())
-  name     String
-  username String  @unique
-  password String
-  role     String  @default("CUSTOMER") // ADMIN, OPS, DRIVER, CUSTOMER
-  type     String  // retail or business
-  tier     String  // price_level
-  orders   Order[]
+  id              Int         @id @default(autoincrement())
+  name            String
+  username        String      @unique
+  password        String
+  role            String      @default("CUSTOMER") // ADMIN, OPS, DRIVER, CUSTOMER
+  type            String      // retail or business
+  tier            String      // price_level
+  orders          Order[]
+  created_orders  Order[]     @relation("OrderCreatedBy")
+  adjusted_items  OrderItem[] @relation("ItemAdjustedBy")
 }
 
 model Category {
@@ -59,9 +61,10 @@ model Order {
   id               Int          @id @default(autoincrement())
   order_number     String       @unique  // e.g. FF-2403-1092
   user_id          Int
+  created_by_id    Int?         // staff who created the order (null = customer self-placed)
   status           String       @default("PENDING") // PENDING, PREPARING, ADJUSTMENT, DELIVERING, COMPLETED
   payment_method   String?      // CASH, TRANSFER
-  payment_received Float?       // Amount received from customer
+  payment_received Float?       // Amount received from customer (null TRANSFER = not yet confirmed)
   delivery_date    DateTime?
   delivery_slot_id Int?
   estimated_total  Float
@@ -74,6 +77,7 @@ model Order {
   created_at       DateTime     @default(now())
   updated_at       DateTime     @updatedAt
   user             User         @relation(fields: [user_id], references: [id])
+  created_by       User?        @relation("OrderCreatedBy", fields: [created_by_id], references: [id])
   delivery_slot    DeliverySlot? @relation(fields: [delivery_slot_id], references: [id])
   items            OrderItem[]
 
@@ -83,16 +87,19 @@ model Order {
 }
 
 model OrderItem {
-  id            Int      @id @default(autoincrement())
-  order_id      Int
-  product_id    Int
-  ordered_qty   Float     // จำนวนที่สั่ง (แพ็ค หรือ กก.)
-  unit_price    Float     // ราคาต่อหน่วย (กก.)
-  actual_weight Float?    // น้ำหนักจริงที่ชั่งได้
-  final_price   Float?    // ราคาสุดท้ายหลังชั่ง
-  note          String?   // หมายเหตุ เช่น หมด/ทดแทน
-  order         Order    @relation(fields: [order_id], references: [id])
-  product       Product  @relation(fields: [product_id], references: [id])
+  id                Int      @id @default(autoincrement())
+  order_id          Int
+  product_id        Int
+  ordered_qty       Float     // จำนวนที่สั่ง (แพ็ค หรือ กก.)
+  unit_price        Float     // ราคาต่อหน่วย (กก.)
+  actual_weight     Float?    // น้ำหนักจริงที่ชั่งได้
+  final_price       Float?    // ราคาสุดท้ายหลังชั่ง
+  note              String?   // หมายเหตุ เช่น หมด/ทดแทน
+  adjusted_by_id    Int?      // staff who set actual_weight
+  adjustment_reason String?   // เหตุผลที่แก้น้ำหนัก เช่น "ชิ้นใหญ่กว่าปกติ"
+  order             Order    @relation(fields: [order_id], references: [id])
+  product           Product  @relation(fields: [product_id], references: [id])
+  adjusted_by       User?    @relation("ItemAdjustedBy", fields: [adjusted_by_id], references: [id])
 
   @@index([order_id])
   @@index([product_id])

@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-
-const BUFFER_PERCENTAGE = 0.15;
+import { BUFFER_PERCENTAGE, FREE_DELIVERY_THRESHOLD, DELIVERY_FEE } from '@/lib/constants';
 
 function parseHmsToMinutes(hms: string): number | null {
     const parts = hms.split(':').map(Number);
@@ -137,7 +136,7 @@ export async function POST(request: Request) {
         return sum + unitPrice * qty;
     }, 0);
 
-    const deliveryFee = estimatedTotal >= 500 ? 0 : 50;
+    const deliveryFee = estimatedTotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
     const bufferAmount = Math.ceil(estimatedTotal * BUFFER_PERCENTAGE);
 
     // Create order in database
